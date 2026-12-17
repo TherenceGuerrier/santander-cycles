@@ -1,0 +1,25 @@
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+data/raw/
+data/processed/
+models/
+*.pyc
+.env
+
+# VS Code
+.vscode/
+
+# Notebook backups
+*_backup.ipynb
+
+# Maps containing API keys
+outputs/maps/*.html
+
+# Testing and formatting
+.pytest_cache/
+.ruff_cache/
+.coverage
+
+# Additional environment files
+.env.*

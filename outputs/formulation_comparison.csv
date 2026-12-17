@@ -1,0 +1,3 @@
+Formulation,Variables,Constraints,Non-zero entries,Optimal cost,Execution time
+Transportation LP,133742,753,267484,8484.834627666061,135.11271020000004
+Network Flow LP,9030,787,18060,8484.834627666069,0.7068074000003435
