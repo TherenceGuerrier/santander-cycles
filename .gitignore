@@ -23,3 +23,9 @@ outputs/maps/*.html
 
 # Additional environment files
 .env.*
+
+*.zip
+notebooks/practice.ipynb
+# Archives and practice work
+*.zip
+notebooks/practice.ipynb
