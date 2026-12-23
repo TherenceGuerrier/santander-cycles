@@ -92,6 +92,15 @@ Minimum-cost flow cuts distance by **12.76%** over 45 windows. Resampling whole 
 - The data covers six weeks of one summer, with no weather, holidays or events.
 - These are simulated results, not measured operational savings.
 
+## Dashboard
+
+`dashboard.py` shows station forecasts on a map, compares them with what happened, and lets you change the number of trucks. It reads small saved files, so it works straight from a clone:
+
+```powershell
+python -m pip install -r requirements.txt
+python -m streamlit run dashboard.py
+```
+
 ## Run it
 
 ```powershell
@@ -115,6 +124,7 @@ python compare_plans.py
 python validate_cached.py
 python dock_limits.py
 python truck_fleet.py
+python prepare_dashboard.py
 ```
 
 The notebook uses TfL's live station list, so matches can change slightly over time.
@@ -130,6 +140,8 @@ The notebook uses TfL's live station list, so matches can change slightly over t
 | `validate_cached.py` | Four-week validation against the baseline |
 | `dock_limits.py` | Repeats the validation with station capacity |
 | `truck_fleet.py` | Tests how many trucks the plans need |
+| `prepare_dashboard.py` | Saves the files the dashboard needs |
+| `dashboard.py` | Interactive results |
 | `main.py` | Checks the saved optimization results |
 
 Powered by TfL Open Data.
