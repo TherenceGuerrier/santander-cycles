@@ -118,7 +118,7 @@ def main():
     cost=np.load(data/"cost_matrix.npy")
     np.testing.assert_array_equal(stations.node_id,np.arange(len(cost)))
     u,v,km=equivalent_graph(cost)
-    rows=[]
+    rows,saved=[],[]
     for i,day in enumerate(DATES,1):
         train=panel[panel.date<day]
         test=panel[panel.date==day].copy()
@@ -126,6 +126,7 @@ def main():
         model.fit(train[cols],train.balance)
         test["Forest"]=model.predict(test[cols])
         test["Last week"]=test.balance_lag7
+        saved.append(test[["date","period","node_id","balance","Forest","Last week"]])
         for period,g in test.groupby("period"):
             g=g.sort_values("node_id")
             actual=g.balance.to_numpy()
@@ -137,6 +138,7 @@ def main():
                     resolved=before-np.abs(actual-plan).sum()/2
                     rows.append([day,period,method,pct,before,resolved,plan.clip(min=0).sum(),distance,int(resolved<0)])
         print(f"{i}/28 {day.date()}",flush=True)
+    pd.concat(saved).to_csv(data/"validation_predictions.csv",index=False)
     detail=pd.DataFrame(rows,columns=["date","period","method","scale","before","resolved","planned","bike_km","worse_windows"])
     detail.to_csv(OUT/"windows.csv",index=False)
     summary=detail.groupby(["method","scale"])[["before","resolved","planned","bike_km","worse_windows"]].sum()
