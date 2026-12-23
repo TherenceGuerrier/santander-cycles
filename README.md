@@ -48,6 +48,22 @@ A station can't give up more bikes than it holds or take more than its free dock
 
 Dock limits cost the forest 5 to 11 percentage points, but it stays ahead of last week at every level. At 50% full, the plan also cuts the number of bikes that would push a station below empty or above full by 62%, from 40,833 to 15,392 over the four weeks.
 
+### With a limited number of trucks
+
+Each truck gets a greedy route: it keeps choosing the stop that handles the most bikes per minute, and only picks up bikes it still has time to drop off. This uses the 50% full plan from the previous section.
+
+| Trucks | Random forest | Same as last week | Share of the forest plan's benefit |
+| ---: | ---: | ---: | ---: |
+| 10 | 9.4% | 5.8% | 31% |
+| 20 | 16.0% | 10.8% | 53% |
+| 40 | 25.6% | 18.7% | 84% |
+| 60 | 30.2% | 22.9% | 99% |
+| No limit | 30.5% | 23.3% | 100% |
+
+Returns shrink quickly: the first 40 trucks deliver 84% of the benefit, and the next 20 add only 15 percentage points.
+
+I assumed 20 bikes per truck, a two-hour shift before each window, 15 km/h, 3 minutes per stop and 30 seconds per bike. These are my estimates, not TfL figures, and they matter. The plan needs 37 trucks to reach 80% of its benefit, but 81 with one-hour shifts and 25 with three-hour shifts.
+
 ### Optimization with known demand, 1 to 15 June 2025
 
 | Method | Total bike-km |
@@ -70,7 +86,7 @@ Minimum-cost flow cuts distance by **12.76%** over 45 windows. Resampling whole 
 ## Limitations
 
 - Dock limits rely on assumed starting stock, reset before every window. Real stock levels would differ by station and carry over through the day.
-- There are no trucks: no vehicle capacity, routes, crews or travel time.
+- Truck routes are greedy, so better routing could need fewer trucks. They also ignore depots, crew breaks and changing traffic, and there's only about an hour between the afternoon and evening windows, less than the assumed shift.
 - Distances are based on straight lines between nearby stations, not roads.
 - Only trips that start and end within the same window at matched stations count. About 97.6% of eligible validation trips were matched.
 - The data covers six weeks of one summer, with no weather, holidays or events.
@@ -98,6 +114,7 @@ python predictive_rebalancing.py --retrain
 python compare_plans.py
 python validate_cached.py
 python dock_limits.py
+python truck_fleet.py
 ```
 
 The notebook uses TfL's live station list, so matches can change slightly over time.
@@ -112,6 +129,7 @@ The notebook uses TfL's live station list, so matches can change slightly over t
 | `compare_plans.py` | Tests how much of the forecast to act on |
 | `validate_cached.py` | Four-week validation against the baseline |
 | `dock_limits.py` | Repeats the validation with station capacity |
+| `truck_fleet.py` | Tests how many trucks the plans need |
 | `main.py` | Checks the saved optimization results |
 
 Powered by TfL Open Data.
