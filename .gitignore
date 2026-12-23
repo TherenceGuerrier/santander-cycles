@@ -29,3 +29,7 @@ notebooks/practice.ipynb
 # Archives and practice work
 *.zip
 notebooks/practice.ipynb
+
+# AI tool folders
+.agents/
+.claude/
