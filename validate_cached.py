@@ -1,9 +1,10 @@
-"""Four-week rolling-origin validation. Run beside predictive_rebalancing.py."""
+"""Four-week rolling-origin validation. Run from the project root."""
 from pathlib import Path
 import re
 import numpy as np
 import pandas as pd
-import predictive_rebalancing as pr
+from predictive_rebalancing import equivalent_graph, integer_plan
+from src import stations as st
 from src.optimisation import solve
 from sklearn.ensemble import RandomForestRegressor
 
@@ -60,7 +61,7 @@ def match(trips,mapping,stations):
         col=side+"_station_id"
         ids=trips[col].map(mapping)
         names=trips[side+"_station"]
-        keys=names.map(pr.clean(pd.Series(names.dropna().unique())).set_axis(names.dropna().unique()))
+        keys=names.map(st.clean(pd.Series(names.dropna().unique())).set_axis(names.dropna().unique()))
         by_name=keys.map(index)
         conflict=ids.notna() & by_name.notna() & ids.ne(by_name)
         fallback=ids.isna() & by_name.notna()
@@ -83,21 +84,20 @@ def main():
     trips=trips.drop_duplicates("journey_id")
     days=trips.start_date.dt.normalize()
     counts=trips.groupby([days,trips.start_date.dt.hour]).size()
-    missing=[(str(day.date()),h) for day in DATES for start in pr.WINDOWS for h in range(start,start+3)
+    missing=[(str(day.date()),h) for day in DATES for start in st.WINDOWS for h in range(start,start+3)
              if counts.get((day,h),0)==0]
     if missing:
         raise ValueError(f"Missing start hours: {missing[:6]}. Check CSV coverage in {CACHE}")
     data=Path("data/processed")
     old=pd.read_csv(data/"flow.csv",usecols=FIELDS[1:],parse_dates=["start_date","end_date"],date_format="ISO8601")
     stations=pd.read_csv(data/"stations_final.csv").sort_values("node_id")
-    mapping=pr.lookup(old,pd.read_csv("data/raw/station_coordinates.csv"),stations)
-    history=pr.build(old,mapping,stations.node_id)
-    pr.verify(history,pd.read_csv("outputs/simulation_results.csv",parse_dates=["date"]))
-    pr.DAYS=DATES
+    mapping=st.lookup(old,pd.read_csv("data/raw/station_coordinates.csv"),stations)
+    history=st.build(old,mapping,stations.node_id)
+    st.verify(history,pd.read_csv("outputs/simulation_results.csv",parse_dates=["date"]))
     node_lookup=match(trips,mapping,stations)
-    future=pr.build(trips,node_lookup,stations.node_id)
+    future=st.build(trips,node_lookup,stations.node_id,DATES)
     report=[]
-    for h,period in pr.WINDOWS.items():
+    for h,period in st.WINDOWS.items():
         lo=days+pd.Timedelta(hours=h)
         subset=trips[(trips.start_date>=lo)&(trips.end_date>=trips.start_date)&(trips.end_date<lo+pd.Timedelta(hours=3))]
         total=subset.groupby(subset.start_date.dt.normalize()).size()
@@ -113,31 +113,33 @@ def main():
     print(f"Minimum mapped coverage: {cov.coverage.min():.1%}",flush=True)
     if cov.coverage.min()<0.90:
         raise SystemExit("Stopped before training. Share the lines above, including the lowest coverage windows.")
-    panel,cols=pr.features(pd.concat([history,future],ignore_index=True))
+    panel,cols=st.features(pd.concat([history,future],ignore_index=True))
     panel=panel.dropna(subset=cols)
     cost=np.load(data/"cost_matrix.npy")
     np.testing.assert_array_equal(stations.node_id,np.arange(len(cost)))
-    u,v,km=pr.equivalent_graph(cost)
+    u,v,km=equivalent_graph(cost)
     rows=[]
     for i,day in enumerate(DATES,1):
         train=panel[panel.date<day]
         test=panel[panel.date==day].copy()
         model=RandomForestRegressor(n_estimators=60,min_samples_leaf=8,max_depth=12,random_state=42,n_jobs=2)
         model.fit(train[cols],train.balance)
-        test["pred"]=model.predict(test[cols])
+        test["Forest"]=model.predict(test[cols])
+        test["Last week"]=test.balance_lag7
         for period,g in test.groupby("period"):
             g=g.sort_values("node_id")
             actual=g.balance.to_numpy()
             before=np.abs(actual).sum()/2
-            for pct in (0,25,50,75,100):
-                plan=pr.integer_plan(g.pred.to_numpy()*(pct/100))
-                distance=float(solve(plan,u,v,km)@km) if plan.any() else 0.
-                resolved=before-np.abs(actual-plan).sum()/2
-                rows.append([day,period,pct,before,resolved,plan.clip(min=0).sum(),distance,int(resolved<0)])
+            for method in ("Forest","Last week"):
+                for pct in (0,25,50,75,100):
+                    plan=integer_plan(g[method].to_numpy()*(pct/100))
+                    distance=float(solve(plan,u,v,km)@km) if plan.any() else 0.
+                    resolved=before-np.abs(actual-plan).sum()/2
+                    rows.append([day,period,method,pct,before,resolved,plan.clip(min=0).sum(),distance,int(resolved<0)])
         print(f"{i}/28 {day.date()}",flush=True)
-    detail=pd.DataFrame(rows,columns=["date","period","scale","before","resolved","planned","bike_km","worse_windows"])
+    detail=pd.DataFrame(rows,columns=["date","period","method","scale","before","resolved","planned","bike_km","worse_windows"])
     detail.to_csv(OUT/"windows.csv",index=False)
-    summary=detail.groupby("scale")[["before","resolved","planned","bike_km","worse_windows"]].sum()
+    summary=detail.groupby(["method","scale"])[["before","resolved","planned","bike_km","worse_windows"]].sum()
     summary["reduction_pct"]=100*summary.resolved/summary.before
     summary["resolved_per_100_km"]=100*summary.resolved/summary.bike_km.replace(0,np.nan)
     summary.to_csv(OUT/"summary.csv")

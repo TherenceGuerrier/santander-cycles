@@ -1,9 +1,6 @@
-"""Run from the Santander Cycles project root. Uses local exports only."""
-from pathlib import Path
-import numpy as np
+"""Station matching, balance panels, lag features and forecasts."""
 import pandas as pd
 
-ROOT = Path.cwd()
 DAYS = pd.date_range("2025-06-01", periods=15)
 WINDOWS = {7: "Morning", 12: "Afternoon", 16: "Evening"}
 KEY = ["date", "period"]
@@ -36,17 +33,17 @@ def lookup(flow, coords, stations):
     return clean(names[keep]).map(nodes).dropna()
 
 
-def build(flow, mapping, nodes):
+def build(flow, mapping, nodes, days=DAYS):
     start, end = flow.start_date, flow.end_date
     day = start.dt.normalize()
     panel = []
     for hour, label in WINDOWS.items():
         lower = day + pd.Timedelta(hours=hour)
-        mask = day.isin(DAYS) & (start >= lower) & (end >= start) & (end < lower + pd.Timedelta(hours=3))
+        mask = day.isin(days) & (start >= lower) & (end >= start) & (end < lower + pd.Timedelta(hours=3))
         trips = pd.DataFrame({"date": day[mask],
                               "origin": flow.loc[mask, "start_station_id"].map(mapping),
                               "destination": flow.loc[mask, "end_station_id"].map(mapping)}).dropna()
-        index = pd.MultiIndex.from_product([DAYS, nodes], names=["date", "node_id"])
+        index = pd.MultiIndex.from_product([days, nodes], names=["date", "node_id"])
         part = pd.DataFrame(index=index)
         for field, count in [("origin", "departures"), ("destination", "arrivals")]:
             totals = trips.groupby(["date", field]).size()
@@ -64,7 +61,7 @@ def verify(panel, reference):
     expected = reference.set_index(KEY)[["journeys", "bikes"]]
     if len(expected) != len(actual) or not expected.index.is_unique or actual.net.ne(0).any():
         raise ValueError("Check simulation windows and flow conservation.")
-    check = actual.join(expected, rsuffix="_saved")
+    check = actual.join(expected.add_suffix("_saved"))
     bad = check[(check.journeys != check.journeys_saved) | (check.bikes != check.bikes_saved)]
     if len(bad):
         raise ValueError(f"Station mapping or trip dates differ from the notebook. First mismatches:\n{bad.head()}")
@@ -115,29 +112,3 @@ def forecast(p, cols):
     err = pred.iloc[:, 4:].sub(pred.balance, axis=0)
     metrics = pd.DataFrame({"MAE": err.abs().mean(), "RMSE": (err**2).mean()**0.5})
     return pred, metrics.sort_values("MAE")
-
-
-def main():
-    data = ROOT / "data" / "processed"
-    out = ROOT / "outputs"
-    flow = pd.read_csv(data / "flow.csv", usecols=[
-        "start_date", "end_date", "start_station_id", "end_station_id", "start_station", "end_station"])
-    for col in ["start_date", "end_date"]:
-        flow[col] = pd.to_datetime(flow[col], format="ISO8601")
-    coords = pd.read_csv(ROOT / "data/raw/station_coordinates.csv")
-    stations = pd.read_csv(data / "stations_final.csv")
-    panel = build(flow, lookup(flow, coords, stations), stations.node_id)
-    verify(panel, pd.read_csv(out / "simulation_results.csv", parse_dates=["date"]))
-    p, cols = features(panel)
-    p.to_csv(data / "station_training.csv", index=False)
-    print(f"Verified all 45 windows | {len(stations)} stations | {len(p):,} rows", flush=True)
-    pred, metrics = forecast(p, cols)
-    pred.merge(stations[["node_id", "station"]], on="node_id", validate="many_to_one").to_csv(
-        out / "station_predictions.csv", index=False)
-    metrics.to_csv(out / "station_metrics.csv", index_label="model")
-    print("12-15 June 2025 | errors in bikes per station per window")
-    print(metrics.round(4))
-
-
-if __name__ == "__main__":
-    main()
